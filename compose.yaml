@@ -1,0 +1,50 @@
+name: tapetape-test-servers
+
+# Three music servers TapeTape can connect to, all reading the same generated library in ./music.
+# Start with scripts/setup.sh — it generates the music, starts these and creates the test account.
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: "10m", max-file: "2" }
+
+services:
+  navidrome:                        # Subsonic API → TapeTape "Music server"
+    image: deluan/navidrome:0.65.0
+    restart: unless-stopped
+    ports: ["${BIND:-127.0.0.1}:${NAVIDROME_PORT:-4533}:4533"]
+    environment:
+      ND_MUSICFOLDER: /music
+      ND_SCANSCHEDULE: 1m
+      ND_LOGLEVEL: warn
+      ND_ENABLEINSIGHTSCOLLECTOR: "false"
+    volumes:
+      - ./music:/music:ro
+      - ./data/navidrome:/data
+    logging: *logs
+
+  jellyfin:                         # Jellyfin API → TapeTape "Media server" (Emby speaks nearly the same API)
+    image: jellyfin/jellyfin:12.4
+    restart: unless-stopped
+    ports: ["${BIND:-127.0.0.1}:${JELLYFIN_PORT:-8096}:8096"]
+    volumes:
+      - ./music:/music:ro
+      - ./data/jellyfin/config:/config
+      - ./data/jellyfin/cache:/cache
+    logging: *logs
+
+  webdav:                           # Plain WebDAV folder → TapeTape "WebDAV"
+    image: rclone/rclone:1.71
+    restart: unless-stopped
+    command: >
+      serve webdav /music --addr :8080 --read-only
+      --user ${TEST_USER:-tape} --pass ${TEST_PASSWORD:-tapetest123}
+    ports: ["${BIND:-127.0.0.1}:${WEBDAV_PORT:-8090}:8080"]
+    volumes:
+      - ./music:/music:ro
+    logging: *logs
+
+  fixtures:                         # one-off: docker compose run --rm fixtures /music 48
+    profiles: [tools]
+    build: ./fixtures
+    volumes:
+      - ./music:/music
